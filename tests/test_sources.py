@@ -171,3 +171,124 @@ def test_crossref_get_by_doi_returns_none_on_404():
 
     assert result is None
     response.raise_for_status.assert_not_called()
+
+def test_create_session_sets_http_headers():
+    from researchlens.sources.base import create_session
+
+    session = create_session("ResearchLens-test/0.1")
+
+    try:
+        assert session.headers["User-Agent"] == "ResearchLens-test/0.1"
+        assert session.headers["Accept"] == "application/json"
+    finally:
+        session.close()
+
+def test_crossref_search_handles_empty_query_and_missing_contact_email():
+    session = Mock()
+    session.get.return_value = FakeResponse({
+        "message": {"items": []}
+    })
+
+    source = CrossrefSource(
+        contact_email="",
+        session=session,
+    )
+
+    assert source.search("   ") == []
+    session.get.assert_not_called()
+
+    assert source.search("probability", limit=5) == []
+
+    request_kwargs = session.get.call_args.kwargs
+
+    assert request_kwargs["params"] == {
+        "query": "probability",
+        "rows": 5,
+    }
+    assert "mailto" not in request_kwargs["params"]
+
+
+def test_crossref_normalizer_handles_missing_title_authors_and_year():
+    assert CrossrefSource._to_work({"title": []}) is None
+
+    work = CrossrefSource._to_work({
+        "title": ["A record with incomplete metadata"],
+        "author": [{}, {"given": "", "family": None}],
+        "published-print": {"date-parts": [[]]},
+        "published-online": {"date-parts": [["2024"]]},
+    })
+
+    assert work is not None
+    assert work.authors == []
+    assert work.year is None
+
+
+def test_openalex_empty_inputs_do_not_call_provider():
+    session = Mock()
+    source = OpenAlexSource(session=session)
+
+    assert source.search("   ") == []
+    assert source.get_by_doi("   ") is None
+
+    session.get.assert_not_called()
+
+
+def test_openalex_search_adds_api_key_and_caps_limit():
+    session = Mock()
+    session.get.return_value = FakeResponse({"results": []})
+
+    source = OpenAlexSource(
+        api_key="test-key",
+        session=session,
+    )
+
+    assert source.search("probability", limit=500) == []
+
+    request_kwargs = session.get.call_args.kwargs
+
+    assert request_kwargs["params"] == {
+        "search": "probability",
+        "per_page": 100,
+        "api_key": "test-key",
+    }
+
+
+def test_openalex_normalizer_handles_missing_title_and_author_names():
+    assert OpenAlexSource._to_work({
+        "authorships": [{"author": {}}]
+    }) is None
+
+    work = OpenAlexSource._to_work({
+        "title": "A record without usable author names",
+        "authorships": [
+            {"author": {}},
+            {},
+            {"author": {"display_name": ""}},
+        ],
+    })
+
+    assert work is not None
+    assert work.authors == []
+
+def test_crossref_search_includes_contact_email():
+    session = Mock()
+    session.get.return_value = FakeResponse({
+        "message": {"items": []}
+    })
+
+    source = CrossrefSource(
+        contact_email="research@example.org",
+        session=session,
+    )
+
+    assert source.search("probability") == []
+
+    params = session.get.call_args.kwargs["params"]
+    assert params["mailto"] == "research@example.org"
+
+def test_crossref_get_by_doi_rejects_empty_input():
+    session = Mock()
+    source = CrossrefSource(session=session)
+
+    assert source.get_by_doi("   ") is None
+    session.get.assert_not_called()

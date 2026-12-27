@@ -200,3 +200,197 @@ def test_exact_doi_search_isolates_provider_lookup_failure():
     assert response.source_errors["Crossref DOI lookup"] == (
         "RuntimeError: Temporary provider outage"
     )
+
+def test_exact_doi_search_reports_unsupported_provider():
+    class SearchOnlySource:
+        name = "LegacyProvider"
+
+        def search(self, query, limit=20):
+            return []
+
+    response = AcademicSearchEngine(
+        [SearchOnlySource()]
+    ).search("10.1000/example")
+
+    assert response.works == []
+    assert response.source_counts == {"LegacyProvider": 0}
+    assert response.source_errors == {
+        "LegacyProvider DOI lookup": "Exact DOI lookup is not supported."
+    }
+
+def test_keyword_enrichment_skips_unusable_candidates_and_continues():
+    doi = "10.1234/enrichment-test"
+
+    incomplete = AcademicWork(
+        title="Incomplete record",
+        authors=[],
+        doi=doi,
+        source="Origin",
+        sources=["Origin"],
+    )
+
+    enriched = AcademicWork(
+        title="Incomplete record",
+        authors=["Ada Lovelace"],
+        doi=doi,
+        source="GoodProvider",
+        sources=["GoodProvider"],
+    )
+
+    class OriginSource:
+        name = "Origin"
+
+        def search(self, query, limit=20):
+            return [incomplete]
+
+    class NoLookupSource:
+        name = "NoLookup"
+
+        def search(self, query, limit=20):
+            return []
+
+    class NoneLookupSource(NoLookupSource):
+        name = "NoneProvider"
+
+        def get_by_doi(self, requested_doi):
+            return None
+
+    class MissingDoiSource(NoLookupSource):
+        name = "MissingDoiProvider"
+
+        def get_by_doi(self, requested_doi):
+            return AcademicWork(title="Candidate without DOI")
+
+    class WrongDoiSource(NoLookupSource):
+        name = "WrongDoiProvider"
+
+        def get_by_doi(self, requested_doi):
+            return AcademicWork(
+                title="Wrong record",
+                doi="10.1234/different",
+                source=self.name,
+                sources=[self.name],
+            )
+
+    class BrokenSource(NoLookupSource):
+        name = "BrokenProvider"
+
+        def get_by_doi(self, requested_doi):
+            raise RuntimeError("Temporary lookup failure")
+
+    class GoodSource(NoLookupSource):
+        name = "GoodProvider"
+
+        def get_by_doi(self, requested_doi):
+            assert requested_doi == doi
+            return enriched
+
+    engine = AcademicSearchEngine([
+        OriginSource(),
+        NoLookupSource(),
+        NoneLookupSource(),
+        MissingDoiSource(),
+        WrongDoiSource(),
+        BrokenSource(),
+        GoodSource(),
+    ])
+
+    response = engine.search("incomplete record")
+
+    assert len(response.works) == 1
+    assert response.works[0].authors == ["Ada Lovelace"]
+    assert "BrokenProvider DOI lookup" in response.source_errors
+    assert set(response.works[0].sources) == {
+        "GoodProvider"
+    } | set(incomplete.sources or []) | {"Origin"}
+
+def test_keyword_enrichment_checks_each_doi_only_once(monkeypatch):
+    import researchlens.engine as engine_module
+
+    doi = "10.1234/repeated-doi"
+
+    records = [
+        AcademicWork(
+            title="Repeated DOI record one",
+            authors=[],
+            doi=doi,
+            source="Origin",
+            sources=["Origin"],
+        ),
+        AcademicWork(
+            title="Repeated DOI record two",
+            authors=[],
+            doi=doi,
+            source="Origin",
+            sources=["Origin"],
+        ),
+    ]
+
+    class CountingLookupSource:
+        name = "LookupProvider"
+
+        def __init__(self):
+            self.lookup_calls = 0
+
+        def search(self, query, limit=20):
+            return records
+
+        def get_by_doi(self, requested_doi):
+            self.lookup_calls += 1
+            return None
+
+    source = CountingLookupSource()
+
+    # Preserve both records to exercise the duplicate-DOI guard.
+    monkeypatch.setattr(
+        engine_module,
+        "deduplicate_works",
+        lambda works: list(works),
+    )
+
+    AcademicSearchEngine([source]).search("repeated DOI record")
+
+    assert source.lookup_calls == 1
+
+def test_keyword_enrichment_handles_record_without_source_name():
+    doi = "10.1234/no-source"
+
+    incomplete = AcademicWork(
+        title="Record without source",
+        authors=[],
+        doi=doi,
+        source=None,
+        sources=[],
+    )
+
+    enriched = AcademicWork(
+        title="Record without source",
+        authors=["Ada Lovelace"],
+        doi=doi,
+        source="LookupProvider",
+        sources=["LookupProvider"],
+    )
+
+    class OriginSource:
+        name = "Origin"
+
+        def search(self, query, limit=20):
+            return [incomplete]
+
+    class LookupSource:
+        name = "LookupProvider"
+
+        def search(self, query, limit=20):
+            return []
+
+        def get_by_doi(self, requested_doi):
+            assert requested_doi == doi
+            return enriched
+
+    response = AcademicSearchEngine([
+        OriginSource(),
+        LookupSource(),
+    ]).search("Record without source")
+
+    assert len(response.works) == 1
+    assert response.works[0].authors == ["Ada Lovelace"]
