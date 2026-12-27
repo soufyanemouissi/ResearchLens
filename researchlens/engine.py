@@ -39,6 +39,60 @@ class AcademicSearchEngine:
 
         limit = min(max(int(limit), 1), 100)
         response = SearchResponse(query=query)
+
+        normalized_query = normalize_doi(query)
+        is_doi = bool(
+            normalized_query
+            and re.fullmatch(r"10\.\d{4,9}/\S+", normalized_query)
+        )
+
+        if is_doi:
+            gathered: list[AcademicWork] = []
+
+            with ThreadPoolExecutor(
+                max_workers=max(1, len(self.sources))
+            ) as executor:
+                futures = {}
+
+                for source in self.sources:
+                    lookup = getattr(source, "get_by_doi", None)
+
+                    if not callable(lookup):
+                        response.source_counts[source.name] = 0
+                        response.source_errors[
+                            f"{source.name} DOI lookup"
+                        ] = "Exact DOI lookup is not supported."
+                        continue
+
+                    futures[executor.submit(
+                        lookup, normalized_query
+                    )] = source
+
+                for future in as_completed(futures):
+                    source = futures[future]
+                    try:
+                        candidate = future.result()
+
+                        if (
+                            candidate is not None
+                            and candidate.doi
+                            and normalize_doi(candidate.doi) == normalized_query
+                        ):
+                            gathered.append(candidate)
+                            response.source_counts[source.name] = 1
+                        else:
+                            response.source_counts[source.name] = 0
+
+                    except Exception as exc:
+                        response.source_counts[source.name] = 0
+                        response.source_errors[
+                            f"{source.name} DOI lookup"
+                        ] = f"{type(exc).__name__}: {exc}"
+
+            response.works = deduplicate_works(gathered)[:limit]
+            response.ranking_status = "Exact DOI lookup"
+            return response
+
         gathered: list[AcademicWork] = []
 
         with ThreadPoolExecutor(max_workers=max(1, len(self.sources))) as executor:

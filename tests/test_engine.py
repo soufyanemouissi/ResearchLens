@@ -98,3 +98,58 @@ def test_doi_enrichment_fills_missing_authors_and_preserves_sources():
     assert set(result.sources) == {"Crossref", "OpenAlex"}
     assert result.work_type == "book-chapter"
     assert result.doi == doi
+
+def test_exact_doi_search_uses_lookup_and_skips_keyword_search():
+    doi = "10.1016/b978-0-12-465750-2.50008-2"
+
+    class LookupOnlySource:
+        name = "OpenAlex"
+
+        def search(self, query, limit=20):
+            raise AssertionError("Keyword search must not run for a DOI.")
+
+        def get_by_doi(self, requested_doi):
+            assert requested_doi == doi
+            return AcademicWork(
+                title="Prehistory of Probability Theory",
+                doi=doi,
+                source="OpenAlex",
+                sources=["OpenAlex"],
+            )
+
+    response = AcademicSearchEngine([LookupOnlySource()]).search(
+        f"https://doi.org/{doi}"
+    )
+
+    assert len(response.works) == 1
+    assert response.works[0].doi == doi
+    assert response.ranking_status == "Exact DOI lookup"
+    assert response.source_counts == {"OpenAlex": 1}
+    assert response.source_errors == {}
+
+
+def test_exact_doi_search_rejects_a_different_doi():
+    requested_doi = "10.1016/b978-0-12-465750-2.50008-2"
+    returned_doi = "10.1000/different"
+
+    class IncorrectLookupSource:
+        name = "Crossref"
+
+        def search(self, query, limit=20):
+            raise AssertionError("Keyword search must not run for a DOI.")
+
+        def get_by_doi(self, doi):
+            return AcademicWork(
+                title="Unrelated record",
+                doi=returned_doi,
+                source="Crossref",
+                sources=["Crossref"],
+            )
+
+    response = AcademicSearchEngine([IncorrectLookupSource()]).search(
+        requested_doi
+    )
+
+    assert response.works == []
+    assert response.source_counts == {"Crossref": 0}
+    assert response.source_errors == {}
