@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: "If you use ResearchLens, please cite the software repository and its release version."
+title: "ResearchLens: A Multi-source Academic Discovery Engine"
+authors:
+  - family-names: "Mouissi"
+    given-names: "Soufyane"
+version: 0.1.0
+date-released: 2026-12-27
+type: software
+license: MIT
