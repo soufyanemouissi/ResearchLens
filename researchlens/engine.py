@@ -1,0 +1,115 @@
+"""Multi-source search orchestration, error isolation and deduplication."""
+
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import dataclass, field
+import re
+
+from researchlens.models import AcademicWork, normalize_doi
+from researchlens.ranking import rank_works
+from researchlens.sources import CrossrefSource, OpenAlexSource
+from researchlens.sources.base import AcademicSource
+
+
+@dataclass(slots=True)
+class SearchResponse:
+    query: str
+    works: list[AcademicWork] = field(default_factory=list)
+    source_counts: dict[str, int] = field(default_factory=dict)
+    source_errors: dict[str, str] = field(default_factory=dict)
+    ranking_status: str = ""
+
+
+class AcademicSearchEngine:
+    """Search selected academic providers in parallel and merge normalized data."""
+
+    def __init__(self, sources: list[AcademicSource] | None = None) -> None:
+        self.sources = sources or [OpenAlexSource(), CrossrefSource()]
+
+    def search(
+        self,
+        query: str,
+        limit: int = 20,
+        use_semantic: bool = False,
+    ) -> SearchResponse:
+        query = query.strip()
+        if not query:
+            raise ValueError("Search query cannot be empty.")
+        limit = min(max(int(limit), 1), 100)
+        response = SearchResponse(query=query)
+        gathered: list[AcademicWork] = []
+
+        with ThreadPoolExecutor(max_workers=max(1, len(self.sources))) as executor:
+            futures = {
+                executor.submit(source.search, query, limit): source
+                for source in self.sources
+            }
+            for future in as_completed(futures):
+                source = futures[future]
+                try:
+                    items = future.result()
+                    response.source_counts[source.name] = len(items)
+                    gathered.extend(items)
+                except Exception as exc:  # One unavailable API must not stop the other.
+                    response.source_counts[source.name] = 0
+                    response.source_errors[source.name] = f"{type(exc).__name__}: {exc}"
+
+        merged = deduplicate_works(gathered)
+        ranked, status = rank_works(query, merged, use_semantic=use_semantic)
+        response.works = ranked[:limit]
+        response.ranking_status = status
+        return response
+
+
+def deduplicate_works(works: list[AcademicWork]) -> list[AcademicWork]:
+    """Merge duplicates by normalized DOI, then conservative title/year key."""
+    unique: dict[str, AcademicWork] = {}
+    for work in works:
+        key = _dedupe_key(work)
+        if key not in unique:
+            unique[key] = work
+            continue
+        unique[key] = _merge_records(unique[key], work)
+    return list(unique.values())
+
+
+def _dedupe_key(work: AcademicWork) -> str:
+    if work.doi:
+        return f"doi:{normalize_doi(work.doi)}"
+    title = re.sub(r"[^a-z0-9]+", " ", work.title.lower()).strip()
+    year = str(work.year) if work.year else "unknown-year"
+    return f"title:{title}:{year}"
+
+
+def _merge_records(first: AcademicWork, second: AcademicWork) -> AcademicWork:
+    """Keep non-empty metadata while preserving the origins of both records."""
+    merged = AcademicWork(
+        title=_prefer(first.title, second.title),
+        authors=first.authors or second.authors,
+        year=first.year or second.year,
+        venue=first.venue or second.venue,
+        publisher=first.publisher or second.publisher,
+        doi=first.doi or second.doi,
+        url=first.url or second.url,
+        abstract=first.abstract or second.abstract,
+        source=first.source,
+        sources=list(dict.fromkeys(first.sources + second.sources)),
+        cited_by_count=max(
+            [value for value in [first.cited_by_count, second.cited_by_count] if value is not None],
+            default=None,
+        ),
+        is_open_access=(
+            first.is_open_access
+            if first.is_open_access is not None
+            else second.is_open_access
+        ),
+        open_access_url=first.open_access_url or second.open_access_url,
+        work_type=first.work_type or second.work_type,
+        relevance_score=max(first.relevance_score, second.relevance_score),
+    )
+    return merged
+
+
+def _prefer(first: str | None, second: str | None) -> str:
+    return first if first and first != "Untitled record" else (second or "Untitled record")
