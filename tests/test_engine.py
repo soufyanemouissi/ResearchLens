@@ -153,3 +153,50 @@ def test_exact_doi_search_rejects_a_different_doi():
     assert response.works == []
     assert response.source_counts == {"Crossref": 0}
     assert response.source_errors == {}
+
+
+def test_exact_doi_search_isolates_provider_lookup_failure():
+    doi = "10.1000/example"
+
+    valid_work = AcademicWork(
+        title="A successfully retrieved record",
+        doi=doi,
+        source="OpenAlex",
+        sources=["OpenAlex"],
+    )
+
+    class FailedLookupSource(FakeSource):
+        def __init__(self):
+            super().__init__("Crossref")
+
+        def search(self, query, limit=20):
+            raise AssertionError("Keyword search must not run.")
+
+        def get_by_doi(self, requested_doi):
+            raise RuntimeError("Temporary provider outage")
+
+    class SuccessfulLookupSource(FakeSource):
+        def __init__(self):
+            super().__init__("OpenAlex")
+
+        def search(self, query, limit=20):
+            raise AssertionError("Keyword search must not run.")
+
+        def get_by_doi(self, requested_doi):
+            assert requested_doi == doi
+            return valid_work
+
+    engine = AcademicSearchEngine([
+        FailedLookupSource(),
+        SuccessfulLookupSource(),
+    ])
+
+    response = engine.search(doi)
+
+    assert len(response.works) == 1
+    assert response.works[0].title == "A successfully retrieved record"
+    assert response.source_counts["Crossref"] == 0
+    assert response.source_counts["OpenAlex"] == 1
+    assert response.source_errors["Crossref DOI lookup"] == (
+        "RuntimeError: Temporary provider outage"
+    )
