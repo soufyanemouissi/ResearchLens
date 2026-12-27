@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Added exact DOI lookup through OpenAlex and Crossref.
+- Added strict normalized DOI matching to reject unrelated records.
+- Added cross-provider enrichment for records with missing author metadata.
+- Added automated tests for exact DOI lookup and DOI mismatch rejection.
+
+
 ## 0.1.0 — 2026-12-27
 
 - Initial Streamlit web interface.

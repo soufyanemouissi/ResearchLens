@@ -4,17 +4,43 @@
 
 > ResearchLens is a discovery and organisation tool. It does not certify scientific correctness, peer-review quality, journal reputation, or the absence of corrections/retractions.
 
-## Features in v0.1.0
+## Features
 
 - Search across **OpenAlex** and **Crossref**.
 - Normalize article titles, authors, publication years, venues, publishers, DOI values, URLs, abstracts and selected provider metadata.
 - Merge duplicate records by DOI; use normalized title and year when DOI is unavailable.
+- Perform exact DOI lookup through OpenAlex and Crossref, rather than treating DOI input as a keyword query.
+- Verify returned DOI identifiers before accepting and merging records.
+- Enrich records with missing author metadata through complementary provider DOI lookups.
 - Query providers concurrently and continue if one provider is temporarily unavailable.
 - Rank results with TF-IDF relevance, metadata completeness and corroboration across providers.
 - Optional neural semantic reranking using Sentence Transformers.
 - Display the provenance of each result and conservative metadata checks.
 - Export results as CSV and BibTeX.
 - Automated tests and GitHub Actions CI.
+
+
+## Exact DOI lookup
+
+Enter a DOI directly in the search field. Supported input forms include:
+
+- `10.1016/b978-0-12-465750-2.50008-2`
+- `doi:10.1016/b978-0-12-465750-2.50008-2`
+- `https://doi.org/10.1016/b978-0-12-465750-2.50008-2`
+
+When the input is recognised as a DOI, ResearchLens performs direct DOI
+lookups through the available providers instead of running a keyword search.
+
+Each returned record is checked against the normalized requested DOI.
+Records with a different DOI are rejected. Matching records are merged
+while preserving their provider provenance.
+
+Provider lookup failures are recorded in the source diagnostics. An empty
+result does not necessarily mean that a DOI does not exist; a provider may
+be temporarily unavailable or may not contain the record.
+
+Exact DOI matching verifies identifier correspondence only. It does not
+certify the scientific correctness or quality of a publication.
 
 ## 1. Requirements
 
