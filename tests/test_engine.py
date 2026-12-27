@@ -43,3 +43,58 @@ def test_empty_query_is_rejected():
         assert "cannot be empty" in str(exc)
     else:
         raise AssertionError("Expected a ValueError for an empty query")
+
+
+def test_doi_enrichment_fills_missing_authors_and_preserves_sources():
+    doi = "10.1017/cbo9780511790423.017"
+
+    incomplete = AcademicWork(
+        title="Paradoxes of probability theory",
+        authors=[],
+        year=2003,
+        venue="Probability Theory",
+        publisher="Cambridge University Press",
+        doi=doi,
+        source="Crossref",
+        sources=["Crossref"],
+        work_type="book-chapter",
+    )
+
+    enriched = AcademicWork(
+        title="Paradoxes of probability theory",
+        authors=["Edwin T. Jaynes"],
+        year=2003,
+        doi=doi,
+        source="OpenAlex",
+        sources=["OpenAlex"],
+        work_type="book-chapter",
+    )
+
+    class OpenAlexLookupSource(FakeSource):
+        def __init__(self):
+            super().__init__("OpenAlex")
+
+        def get_by_doi(self, requested_doi):
+            assert requested_doi == doi
+            return enriched
+
+    engine = AcademicSearchEngine([
+        FakeSource("Crossref", [incomplete]),
+        OpenAlexLookupSource(),
+    ])
+
+    response = engine.search("Paradoxes of probability theory", limit=10)
+
+    matches = [
+        work for work in response.works
+        if work.doi == doi
+    ]
+
+    assert len(matches) == 1
+
+    result = matches[0]
+
+    assert result.authors == ["Edwin T. Jaynes"]
+    assert set(result.sources) == {"Crossref", "OpenAlex"}
+    assert result.work_type == "book-chapter"
+    assert result.doi == doi

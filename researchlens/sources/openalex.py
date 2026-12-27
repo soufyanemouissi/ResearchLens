@@ -7,7 +7,7 @@ from typing import Any
 import requests
 
 from researchlens.config import settings
-from researchlens.models import AcademicWork
+from researchlens.models import AcademicWork, normalize_doi
 from researchlens.sources.base import create_session
 
 
@@ -41,6 +41,33 @@ class OpenAlexSource:
             for item in payload.get("results", [])
             if (record := self._to_work(item)) is not None
         ]
+
+    def get_by_doi(self, doi: str) -> AcademicWork | None:
+        """Retrieve one OpenAlex record using its DOI."""
+        normalized_doi = normalize_doi(doi)
+        if not normalized_doi:
+            return None
+
+        params: dict[str, Any] = {
+            "filter": f"doi:{normalized_doi}",
+            "per_page": 1,
+        }
+
+        if self.api_key:
+            params["api_key"] = self.api_key
+
+        response = self.session.get(
+            self.endpoint,
+            params=params,
+            timeout=self.timeout,
+        )
+        response.raise_for_status()
+
+        results = response.json().get("results") or []
+        if not results:
+            return None
+
+        return self._to_work(results[0])
 
     @staticmethod
     def _to_work(item: dict[str, Any]) -> AcademicWork | None:

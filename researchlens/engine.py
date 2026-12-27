@@ -36,6 +36,7 @@ class AcademicSearchEngine:
         query = query.strip()
         if not query:
             raise ValueError("Search query cannot be empty.")
+
         limit = min(max(int(limit), 1), 100)
         response = SearchResponse(query=query)
         gathered: list[AcademicWork] = []
@@ -45,20 +46,79 @@ class AcademicSearchEngine:
                 executor.submit(source.search, query, limit): source
                 for source in self.sources
             }
+
             for future in as_completed(futures):
                 source = futures[future]
                 try:
                     items = future.result()
                     response.source_counts[source.name] = len(items)
                     gathered.extend(items)
-                except Exception as exc:  # One unavailable API must not stop the other.
+                except Exception as exc:
                     response.source_counts[source.name] = 0
-                    response.source_errors[source.name] = f"{type(exc).__name__}: {exc}"
+                    response.source_errors[source.name] = (
+                        f"{type(exc).__name__}: {exc}"
+                    )
 
         merged = deduplicate_works(gathered)
-        ranked, status = rank_works(query, merged, use_semantic=use_semantic)
+
+        # DOI-based metadata enrichment for records with missing authors.
+        enrichment_records: list[AcademicWork] = []
+        checked_dois: set[str] = set()
+
+        for work in merged:
+            normalized_doi = normalize_doi(work.doi) if work.doi else ""
+
+            if work.authors or not normalized_doi:
+                continue
+
+            if normalized_doi in checked_dois:
+                continue
+
+            checked_dois.add(normalized_doi)
+
+            known_sources = set(work.sources or [])
+            if work.source:
+                known_sources.add(work.source)
+
+            for source in self.sources:
+                if source.name in known_sources:
+                    continue
+
+                lookup = getattr(source, "get_by_doi", None)
+                if not callable(lookup):
+                    continue
+
+                try:
+                    candidate = lookup(work.doi)
+
+                    if candidate is None or not candidate.doi:
+                        continue
+
+                    candidate_doi = normalize_doi(candidate.doi)
+
+                    if candidate_doi != normalized_doi:
+                        continue
+
+                    enrichment_records.append(candidate)
+                    break
+
+                except Exception as exc:
+                    response.source_errors[
+                        f"{source.name} DOI lookup"
+                    ] = f"{type(exc).__name__}: {exc}"
+
+        if enrichment_records:
+            merged = deduplicate_works(merged + enrichment_records)
+
+        # Always rank and return results, even when no enrichment was needed.
+        ranked, status = rank_works(
+            query,
+            merged,
+            use_semantic=use_semantic,
+        )
         response.works = ranked[:limit]
         response.ranking_status = status
+
         return response
 
 

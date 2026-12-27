@@ -9,6 +9,35 @@ from researchlens.engine import AcademicSearchEngine
 from researchlens.exporters import works_to_bibtex, works_to_csv
 from researchlens.verification import check_metadata
 
+
+def _publication_type_label(work_type: str | None) -> str:
+    normalized = (work_type or "").strip().lower().replace("_", "-")
+    labels = {
+        "book-chapter": "Book chapter",
+        "journal-article": "Journal article",
+        "proceedings-article": "Conference paper",
+        "book": "Book",
+        "posted-content": "Preprint / posted content",
+        "report": "Report",
+        "dissertation": "Dissertation",
+        "dataset": "Dataset",
+    }
+    return labels.get(
+        normalized,
+        normalized.replace("-", " ").title() if normalized else "Not specified",
+    )
+
+
+def _container_label(work_type: str | None) -> str:
+    normalized = (work_type or "").strip().lower().replace("_", "-")
+    if normalized in {"book-chapter", "book"}:
+        return "Book title"
+    if normalized == "journal-article":
+        return "Journal"
+    if normalized == "proceedings-article":
+        return "Proceedings"
+    return "Container / source"
+
 st.set_page_config(
     page_title="ResearchLens | Academic Search",
     page_icon="🔎",
@@ -107,7 +136,8 @@ if result:
                     "Title": work.title,
                     "Authors": ", ".join(work.authors[:4]),
                     "Year": work.year or "—",
-                    "Journal / venue": work.venue or "—",
+                    "Publication type": _publication_type_label(work.work_type),
+                    "Container / source": work.venue or "—",
                     "Sources": ", ".join(work.sources),
                     "Citations (provider count)": work.cited_by_count if work.cited_by_count is not None else "—",
                     "Open access": (
@@ -124,8 +154,9 @@ if result:
             with st.expander(label):
                 if work.authors:
                     st.write("**Authors:** " + "; ".join(work.authors))
+                st.write("**Publication type:** " + _publication_type_label(work.work_type))
                 if work.venue:
-                    st.write("**Journal / venue:** " + work.venue)
+                    st.write(f"**{_container_label(work.work_type)}:** " + work.venue)
                 if work.publisher:
                     st.write("**Publisher:** " + work.publisher)
                 st.write("**Metadata sources:** " + ", ".join(work.sources))
