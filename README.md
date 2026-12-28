@@ -1,5 +1,17 @@
 # ResearchLens
 
+## 🌐 Live Demo
+
+🚀 **Try ResearchLens online:**
+
+https://researchlens-soufyanemouissi.streamlit.app/
+
+📦 **Latest Release:** [v0.2.0](https://github.com/soufyanemouissi/ResearchLens/releases/tag/v0.2.0)
+
+💻 **Source Code:** https://github.com/soufyanemouissi/ResearchLens
+
+---
+
 **A Python-based academic discovery engine that searches scholarly metadata across multiple providers, merges duplicate records, ranks results, and makes metadata provenance visible.**
 
 > ResearchLens is a discovery and organisation tool. It does not certify scientific correctness, peer-review quality, journal reputation, or the absence of corrections/retractions.
