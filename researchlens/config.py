@@ -17,7 +17,7 @@ class Settings:
     openalex_api_key: str | None = os.getenv("OPENALEX_API_KEY") or None
     contact_email: str | None = os.getenv("CONTACT_EMAIL") or None
     user_agent: str = os.getenv(
-        "RESEARCHLENS_USER_AGENT", "ResearchLens/0.1.0 (academic discovery project)"
+        "RESEARCHLENS_USER_AGENT", "ResearchLens/0.2.0 (academic discovery project)"
     )
     request_timeout_seconds: float = 20.0
     max_results_per_source: int = 50

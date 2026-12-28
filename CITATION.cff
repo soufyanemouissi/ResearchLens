@@ -4,7 +4,7 @@ title: "ResearchLens: A Multi-source Academic Discovery Engine"
 authors:
   - family-names: "Mouissi"
     given-names: "Soufyane"
-version: 0.1.0
-date-released: 2026-12-27
+version: 0.2.0
+date-released: 2026-12-28
 type: software
 license: MIT

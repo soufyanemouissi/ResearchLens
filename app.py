@@ -81,7 +81,7 @@ with st.sidebar:
         ),
     )
     st.divider()
-    st.caption("Version 0.1.0 · OpenAlex + Crossref")
+    st.caption("Version 0.2.0 · OpenAlex + Crossref")
     st.caption("Search results depend on provider coverage and API availability.")
 
 with st.form("research_search_form"):

@@ -148,7 +148,7 @@ ResearchLens/
 - Citation counts are provider-reported and may differ between databases.
 - `Crossref metadata was returned` is not equivalent to `scientifically verified`.
 - The initial deduplication is intentionally conservative; records without DOI can still be duplicated when titles or years differ across providers.
-- Retraction and correction screening is not implemented in v0.1.0.
+- Retraction and correction screening is not implemented in this release.
 
 ## 8. Roadmap
 
@@ -176,11 +176,12 @@ git push -u origin main
 
 If Git asks you to authenticate, complete the sign-in flow in your browser or use GitHub's documented authentication method. Never place a password or token inside the command or repository files.
 
-## 10. Suggested first GitHub release
+## 10. Version 0.2.0 release information
 
-- Tag: `v0.1.0`
-- Title: `ResearchLens 0.1.0 — Initial academic search engine`
-- Notes: OpenAlex + Crossref retrieval, normalized metadata, duplicate merging, TF-IDF ranking, optional semantic reranking, metadata checks, CSV/BibTeX export and automated tests.
+- Target tag: `v0.2.0`
+- Release title: `ResearchLens 0.2.0 — Exact DOI search and reliability improvements`
+- Highlights: exact DOI lookup through OpenAlex and Crossref, strict DOI matching, cross-provider author metadata enrichment, expanded automated tests, and updated package metadata.
+- Validation: 40 automated tests and 99% measured test coverage. Wheel and source distribution builds were successful, and the wheel installation was smoke-tested.
 
 ## 11. Academic and public presentation
 
